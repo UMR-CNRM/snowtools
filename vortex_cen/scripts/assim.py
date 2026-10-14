@@ -19,13 +19,13 @@ Such an experiment is a loop over the following sequence of actions over a set o
 import argparse
 import time
 
-from bronx.stdtypes.date import Date, Time
-from snowtools.tools.execute import callSystemOrDie
 import vortex
+from bronx.stdtypes.date import Date, Time
 from vortex.util.config import GenericConfigParser
 
 # TODO : Have a look at mkjob "subjobs" tool
 # TODO : Launch this script as a job to avoid waiting on a login node
+from snowtools.tools.execute import callSystemOrDie
 
 
 def parse_command_line():
@@ -84,42 +84,65 @@ def parse_command_line():
     return args
 
 
-def wait_mandatory_input(vapp, vconf, xpid, block, geometry, assimdate, nmembers, walltime, keep_existing_prep=False):
+def fetch_prep_footprints(vapp: str, vconf: str, block: str, xpid: str, geometry: str, assimdate: str, nmembers: int):
+    prep = vortex.input(
+        kind="PREP",
+        vapp=vapp,
+        vconf=vconf,
+        datevalidity=assimdate,
+        experiment=xpid,
+        geometry=geometry,
+        member=[mb for mb in range(nmembers)],
+        namebuild="flat@cen",
+        block=block,
+        model="surfex",
+        namespace="vortex.cache.fr",
+        nativefmt="netcdf",
+        local="PREP.nc",
+        now=False,
+    )
+    return prep
+
+
+def fetch_and_clear_preps(
+    vapp: str, vconf: str, block: str, xpid: str, geometry: str, assimdate: str, nmembers: int, keep_existing_prep=False
+):
+    prep_footprints = fetch_prep_footprints(
+        vapp=vapp, vconf=vconf, block=block, xpid=xpid, geometry=geometry, assimdate=assimdate, nmembers=nmembers
+    )
+    if not keep_existing_prep:
+        for fic in prep_footprints:
+            fic.delete()
+
+
+def wait_mandatory_input(
+    vapp: str, vconf: str, block: str, xpid: str, geometry: str, assimdate: str, nmembers: int, walltime: Time
+):
     launch = False
     start = Date.now()
     timer = Date.now()
-    prep = vortex.input(
-        kind           = 'PREP',
-        vapp           = vapp,
-        vconf          = vconf,
-        datevalidity   = assimdate,
-        experiment     = xpid,
-        geometry       = geometry,
-        member         = [mb for mb in range(nmembers)],
-        namebuild      = 'flat@cen',
-        block          = 'offline',
-        # stage          = '_bg' if task == 'soda' else '_an',
-        model          = 'surfex',
-        namespace      = 'vortex.cache.fr',
-        nativefmt      = 'netcdf',
-        local          = 'PREP.nc',
-        now            = False,
+    prep = fetch_prep_footprints(
+        vapp=vapp, vconf=vconf, block=block, xpid=xpid, geometry=geometry, assimdate=assimdate, nmembers=nmembers
     )
-    if not keep_existing_prep:
-        for fic in prep:
-            fic.delete()
+    # if not args.keep_existing_prep:
+    #     for fic in prep:
+    #         fic.delete()
     time.sleep(1)
-    while (timer - start < walltime * 1.1) and not launch:
-        if all([fic.get() for fic in prep]):
-            print('==================================================================')
-            print(f'{block} PREP files present, launching the next simulation step.')
-            print('==================================================================')
+    while timer - start < walltime * 1.1:
+        if all(fic.get() for fic in prep) and not launch:
+            print("==================================================================")
+            print(f"{block} PREP files present, launching the next simulation step.")
+            print("==================================================================")
             launch = True
+            return launch
         else:
-            print(f'Waiting for {block} PREP files')
+            print(f"Waiting for {block} PREP files")
             time.sleep(10)
             timer = Date.now()
     # TODO : gérer proprement les "timeouts"
+    print("==================================================================")
+    print(f"{block} PREP files not present and walltime reached. Stopping exection.")
+    print("==================================================================")
     return launch
 
 
@@ -138,8 +161,7 @@ def mkjob_command(jobname, taskname, conf, datebegin=None, dateend=None, date=No
 
     confinfo = f"-c {conf}"
 
-    cmd = " ".join([base, dateinfo, confinfo])
-
+    cmd = f"{base} {dateinfo} {confinfo}"
     return cmd
 
 
@@ -169,12 +191,21 @@ def mkjob_list_commands(taskname, conf, njobs=17, mb0=0, datebegin=None, dateend
 
     mkjob_list = []
     if njobs == 1:
-        mkjob_list.append(mkjob_command(jobname=jobname, taskname=taskname, conf=conf,
-            datebegin=datebegin, dateend=dateend, date=date))
+        mkjob_list.append(
+            mkjob_command(jobname=jobname, taskname=taskname, conf=conf, datebegin=datebegin, dateend=dateend, date=date)
+        )
     else:
         for job_number in range(mb0, mb0 + njobs):
-            mkjob_list.append(mkjob_command(jobname=f'{jobname}_mb{str(job_number)}', taskname=taskname, conf=conf,
-                datebegin=datebegin, dateend=dateend, date=date))
+            mkjob_list.append(
+                mkjob_command(
+                    jobname=f"{jobname}_mb{str(job_number)}",
+                    taskname=taskname,
+                    conf=conf,
+                    datebegin=datebegin,
+                    dateend=dateend,
+                    date=date,
+                )
+            )
 
     return mkjob_list
 
@@ -198,33 +229,73 @@ def main():
         if first_run:
             # This is the first run:
             # launch a set of offline_MPI tasks with a single PREP file as initial conditions
-            offline = mkjob_list_commands('offline_openloop', conf=args.conf, njobs=nmembers, datebegin=datebegin,
-                    dateend=dateend)
+            # Clear existing PREPs
+            fetch_and_clear_preps(
+                vapp=args.vapp,
+                vconf=args.vconf,
+                block="offline",
+                xpid=xpid,
+                geometry=args.geometry,
+                assimdate=date,
+                nmembers=nmembers,
+                keep_existing_prep=args.keep_existing_prep,
+            )
+            fetch_and_clear_preps(
+                vapp=args.vapp,
+                vconf=args.vconf,
+                block="soda",
+                xpid=xpid,
+                geometry=args.geometry,
+                assimdate=date,
+                nmembers=nmembers,
+                keep_existing_prep=args.keep_existing_prep,
+            )
+            offline = mkjob_list_commands(
+                "offline_openloop", conf=args.conf, njobs=nmembers, datebegin=datebegin, dateend=dateend
+            )
             first_run = False
-        elif wait_mandatory_input(vapp=args.vapp, vconf=args.vconf, xpid=xpid, geometry=args.geometry, block='analysis',
-                assimdate=datebegin, nmembers=nmembers, walltime=walltime, keep_existing_prep=args.keep_existing_prep):
+        elif wait_mandatory_input(
+            vapp=args.vapp,
+            vconf=args.vconf,
+            xpid=xpid,
+            geometry=args.geometry,
+            block="soda",
+            assimdate=datebegin,
+            nmembers=nmembers,
+            walltime=walltime,
+        ):
             # This is a run after an assimilation step:
-            # aunch a set of offline_MPI tasks with an ensemble of PREP files as initial conditions
-            offline = mkjob_list_commands('offline_assim', conf=args.conf, njobs=nmembers, datebegin=datebegin,
-                    dateend=dateend)
-            walltime = Time(iniparser.get('offline_assim_job', 'time'))
+            # Launch a set of offline_MPI tasks with an ensemble of PREP files as initial conditions
+            offline = mkjob_list_commands(
+                "offline_assim", conf=args.conf, njobs=nmembers, datebegin=datebegin, dateend=dateend
+            )
+            walltime = Time(iniparser.get("offline_assim_job", "time"))
+        else:
+            break
 
         for mkjob in offline:
             print("Run command: " + mkjob + "\n")
             callSystemOrDie(mkjob)
 
         # 2. Launch a SODA assimilation (except if end of simulation reached)
-        if dateend != args.dateend:
-            if wait_mandatory_input(vapp=args.vapp, vconf=args.vconf, xpid=xpid, block='background',
-                    geometry=args.geometry, assimdate=date, nmembers=nmembers, walltime=walltime,
-                    keep_existing_prep=args.keep_existing_prep):
-                soda = mkjob_command(jobname='soda_job', taskname='soda', date=date, conf=args.conf)
-                print("Run command: " + soda + "\n")
-                callSystemOrDie(soda)
-                walltime = Time(iniparser.get('soda_job', 'time'))
-                datebegin = date
+        if dateend != args.dateend and wait_mandatory_input(
+            vapp=args.vapp,
+            vconf=args.vconf,
+            xpid=xpid,
+            block="offline",
+            geometry=args.geometry,
+            assimdate=date,
+            nmembers=nmembers,
+            walltime=walltime,
+        ):
+            soda = mkjob_command(jobname="soda_job", conf=args.conf, taskname="soda", date=date)
+            print("Run command: " + soda + "\n")
+            callSystemOrDie(soda)
+            walltime = Time(iniparser.get("soda_job", "time"))
+            datebegin = date
+        else:
+            break
 
 
-if __name__ == '__main__':
-
+if __name__ == "__main__":
     main()

@@ -26,6 +26,7 @@ Tasks designed to launch the SODA executable.
 """
 
 import vortex
+
 from vortex_cen.tasks.research_task_base import _CenResearchTask
 from vortex_cen.tasks.surfex.commons import SurfexCommonsMixin
 
@@ -273,7 +274,8 @@ class Soda(SodaCommonsMixin, _CenResearchTask):
 
         self.sh.title('Output SODA diagnostics')
         diags = vortex.output(
-            kind           = ['PART', 'BG_CORR', 'IMASK', 'ALPHA', 'SNOWLINE'],
+            # @NI Take out IMASK temporarily because it's 1GB each assimilation in distributed simulations
+            kind           = ['PART', 'BG_CORR', 'ALPHA', 'SNOWLINE'],
             model          = 'soda',
             block          = 'soda',
             namebuild      = 'flat@cen',

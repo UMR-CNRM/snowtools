@@ -1567,6 +1567,9 @@ class OfflineAssim(OfflineOpenloop):
         print(self.ticket.prompt, "prep_tbi =", prep_tbi)
         print()
 
+    def put_prep(self):
+        return super().put_prep()
+
 
 class OfflineLocalForcing(OfflineMpi):
     """
