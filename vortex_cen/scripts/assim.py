@@ -17,6 +17,7 @@ Such an experiment is a loop over the following sequence of actions over a set o
 """
 
 import argparse
+import os
 import time
 
 import vortex
@@ -69,12 +70,11 @@ def parse_command_line():
 
     parser.add_argument("-g", "--geometry",
             help="Simulation's geometry", type=str, required=False)
-#
-#    parser.add_argument("-x", "--xpid",
-#            help="Experiment identifier", type=str, required=False)
-#
-#    parser.add_argument("-n", "--nmembers",
-#            help="Number of simulation members", type=int, required=False)
+    
+    # Test configuration
+    parser.add_argument("--test", action='store_true', default=False,
+            help="Launch a test in fixed configuration (ignore all other command lines arguments)", required=False)
+    
 
     args = parser.parse_args()
 
@@ -214,11 +214,21 @@ def main():
 
     args = parse_command_line()
     iniparser = GenericConfigParser(inifile=args.conf)
-
     nmembers = int(iniparser.get('DEFAULT', 'nmembers'))
     xpid = iniparser.get('DEFAULT', 'xpid')
     # walltime tells the method "wait_mandatory_input" how long it has to wait before crashing
     walltime = Time(iniparser.get('offline_openloop_job', 'time'))
+
+    # It has to be called this way otherwise Vortex is currently not supporting it
+    conf_filepath =  f"{os.environ['SNOWTOOLS_CEN']}/vortex_cen/{args.vapp}/{args.vconf}/conf/edelweiss_grandesrousses250m.ini"
+    if os.path.exists(conf_filepath):
+        os.remove(conf_filepath)
+        os.symlink(args.conf, conf_filepath)
+
+    if args.test:
+        args.assimdates.insert(0,'2021110412')
+        args.assimdates.insert(1,'2021110512')
+
 
     datebegin = args.datebegin
     first_run = True
@@ -254,6 +264,7 @@ def main():
                 "offline_openloop", conf=args.conf, njobs=nmembers, datebegin=datebegin, dateend=dateend
             )
             first_run = False
+
         elif wait_mandatory_input(
             vapp=args.vapp,
             vconf=args.vconf,
@@ -270,6 +281,7 @@ def main():
                 "offline_assim", conf=args.conf, njobs=nmembers, datebegin=datebegin, dateend=dateend
             )
             walltime = Time(iniparser.get("offline_assim_job", "time"))
+            
         else:
             break
 

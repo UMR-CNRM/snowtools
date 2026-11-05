@@ -4,7 +4,7 @@ from mkjob.nodes import Driver
 
 from vortex_cen.tasks.surfex.offline import OfflineOpenloop
 from vortex_cen.tasks.surfex.pgd import FetchPgdFileOrCrash
-from vortex_cen.tasks.surfex.prep import FetchPrepFileOrCrash
+from vortex_cen.tasks.surfex.prep import FetchPrepFileOrCrashOpenloop
 
 
 def setup(t, **kw):
@@ -13,8 +13,10 @@ def setup(t, **kw):
         ticket=t,
         nodes=[
             FetchPgdFileOrCrash(tag="fetch_pgd", ticket=t, **kw),
-            FetchPrepFileOrCrash(tag="fetch_prep_file_openloop", ticket=t, **kw),
+            FetchPrepFileOrCrashOpenloop(tag="fetch_prep_file_openloop", ticket=t, **kw),
             OfflineOpenloop(tag="offline_openloop", ticket=t, **kw),
         ],
         options=kw,
     )
+
+

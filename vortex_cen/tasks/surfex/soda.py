@@ -273,9 +273,9 @@ class Soda(SodaCommonsMixin, _CenResearchTask):
         print()
 
         self.sh.title('Output SODA diagnostics')
+        print(self.conf.get('soda_output_kind', ['PART']))
         diags = vortex.output(
-            # @NI Take out IMASK temporarily because it's 1GB each assimilation in distributed simulations
-            kind           = ['PART', 'BG_CORR', 'ALPHA', 'SNOWLINE'],
+            kind           = self.conf.get('soda_output_kind', ['PART']),
             model          = 'soda',
             block          = 'soda',
             namebuild      = 'flat@cen',
@@ -284,7 +284,7 @@ class Soda(SodaCommonsMixin, _CenResearchTask):
             dateassim      = self.conf.get('assimdate', self.conf.get('date', None)),
             experiment     = self.conf.xpid,
             local          = '[kind]',
-            fatal          = False,  # TODO : cela pourrait dépendre du "kind" pour plus de felxibilité
+            fatal          = True, 
         )
         print(t.prompt, 'SODA diags =', diags)
         print()

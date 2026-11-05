@@ -37,22 +37,22 @@ Algo Components for the exectution of SODA-related tasks within a snow data assi
 
 """
 
+import footprints
 from bronx.fancies import loggers
 from bronx.stdtypes.date import Date
 from bronx.syntax.externalcode import ExternalCodeImportChecker
-
-import footprints
-from vortex.algo.components import Parallel, AlgoComponent
+from vortex.algo.components import AlgoComponent, Parallel
 from vortex.syntax.stdattrs import a_date
+
 from vortex_cen.algo.components import _CenTaylorRun, _CenTaylorVortexWorker
 
 logger = loggers.getLogger(__name__)
 
 echecker = ExternalCodeImportChecker('snowtools')
 with echecker:
-    from snowtools.tools.update_namelist import update_namelist_object_nmembers
-    from snowtools.tools.perturb_forcing import forcinput_perturb
     from snowtools.scripts.post_processing import croco_postprocess as cpp
+    from snowtools.tools.perturb_forcing import forcinput_perturb
+    from snowtools.tools.update_namelist import update_namelist_object_nmembers
 
 
 class Soda(Parallel):
@@ -119,10 +119,6 @@ class Soda(Parallel):
                 # useful only for old task/offline case
                 self.system.symlink(my_base + '.nc', dir_it + '/PREP.nc')
 
-        # rename particle file
-        for fprefix in ('PART', 'BG_CORR', 'IMASK', 'ALPHA'):
-            if self.system.path.isfile(fprefix):
-                self.system.mv(fprefix, fprefix + '_' + self.dateassim.ymdh + '.txt')
 
     def find_namelists(self, opts=None):
         """Find any namelists candidates in actual context inputs."""

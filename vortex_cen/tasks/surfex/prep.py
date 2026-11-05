@@ -29,11 +29,11 @@ Tasks designed to launch the PREP executable.
    :class-doc-from: class
    :show-inheritance:
 
-.. autoclass:: FetchMemberPrepFilesOrCrash
+.. autoclass:: FetchPrepFileOrCrashOpenloop
    :no-members:
    :class-doc-from: class
    :show-inheritance:
-
+   
 .. autoclass:: PrepRefill
    :members:
    :class-doc-from: class
@@ -518,29 +518,7 @@ class FetchPrepFileOrCrash(FetchPrepFileOrMake):
 
     def get_remote_inputs(self):
 
-        self.sh.title("Input PREP")
-        prep_tbi = (
-            vortex.input(
-                local="PREP.nc",
-                role="SnowpackInit",
-                experiment=self.conf.get("prep_xpid", self.conf.xpid),
-                username=self.conf.get("prep_user", None),
-                datevalidity=self.conf.get("prep_datevalidity", self.conf.datebegin),
-                vapp=self.conf.get("prep_vapp", self.conf.vapp),
-                vconf=self.conf.get("prep_vconf", self.conf.vconf),
-                geometry=self.conf.geometry,
-                nativefmt="netcdf",
-                kind="PREP",
-                namespace="vortex.multi.fr",
-                vortex1=self.conf.get("prep_vortex1", False),
-                namebuild="flat@cen",  # TODO : passer en variable de configuration ?
-                block=self.conf.get("prep_block", "prep"),
-                model="surfex",
-                intent="inout",
-            ),
-        )
-        print(self.ticket.prompt, "prep_tbi =", prep_tbi)
-        print()
+        self.get_prep_file_from_cache_or_archive(fatal=True)
         
 
     def get_local_inputs(self):
@@ -559,11 +537,13 @@ class FetchPrepFileOrCrash(FetchPrepFileOrMake):
         # No file produced, no need for reproducibility check
         pass
 
-class FetchMembersPrepFilesOrCrash(FetchPrepFileOrCrash):
+class FetchPrepFileOrCrashOpenloop(FetchPrepFileOrMake):
     """
-    Fetch prep files from different simulation members/
-    Useful for OfflineAssim taks
+    Fetch a deterministic prep file from the archive (or vortex cache). It deals with the special case of the open loop 
+    (before assimilation) run of an assimilation when we parallelize on the members but all of them have the same PREP.nc
+
     **Mandatory configuration variables:**
+
     * ``geometry`` *geometry* of the forcing file(s)
       type: str, footprints.stdtypes.FPList
     * ``xpid`` Experiment identifier
@@ -582,37 +562,46 @@ class FetchMembersPrepFilesOrCrash(FetchPrepFileOrCrash):
       Default is ``None``.
     * ``prep_cutoff`` Can be used to select a PREP file coming from an operational forecast (*forecast*) or
       analysis (*assimilation*). Default is *None*. Might be useful for reforecasts.
-    """
 
-    def __init__(self, **kw):
-        super().__init__(**kw)
+    """
 
     def get_remote_inputs(self):
 
-        self.sh.title("Input PREP")
-        prep_tbi = (
-            vortex.input(
-                local="PREP.nc",
-                role="SnowpackInit",
-                experiment=self.conf.get("prep_xpid", self.conf.xpid),
-                username=self.conf.get("prep_user", None),
-                datevalidity=self.conf.get("prep_datevalidity", self.conf.datebegin),
-                vapp=self.conf.get("prep_vapp", self.conf.vapp),
-                vconf=self.conf.get("prep_vconf", self.conf.vconf),
-                geometry=self.conf.geometry,
-                nativefmt="netcdf",
-                kind="PREP",
-                namespace="vortex.multi.fr",
-                vortex1=self.conf.get("prep_vortex1", False),
-                namebuild="flat@cen",  # TODO : passer en variable de configuration ?
-                member=self.conf.member,
-                block=self.conf.get("prep_block", "prep"),
-                model="surfex",
-                intent="inout",
-            ),
-        )
-        print(self.ticket.prompt, "prep_tbi =", prep_tbi)
+        self.sh.title('Input PREP file')
+
+        prep_tbi = vortex.input(
+            local          = "PREP.nc",
+            role           = 'SnowpackInit',
+            # MV : pour permettre de récupérer le PREP depuis une expérience indépendante
+            # --> possibilité de renseigner 'prep_xpid' dans le fichier de conf
+            experiment     = self.conf.get('prep_xpid', self.conf.xpid),
+            username       = self.conf.get('prep_user', None),
+            # MV : il faut définir la date de validité du fichier PREP qui par défaut
+            # est la *datebegin* de simulation mais peut être arbitraire si 'date_prep' est renseigné
+            datevalidity   = self.conf.get('prep_datevalidity', self.conf.datebegin),
+            # MV : Pour prévoir les cas où le PREP vient d'un vapp / vconf différent
+            # de ceux de la tâche
+            vapp           = self.conf.get('prep_vapp', self.conf.vapp),
+            vconf          = self.conf.get('prep_vconf', self.conf.vconf),
+            geometry       = self.conf.get('prep_geometry', self.conf.geometry),
+            nativefmt      = 'netcdf',
+            kind           = 'PREP',
+            model          = 'surfex',
+            namespace      = 'vortex.multi.fr',
+            vortex1        = self.conf.get('prep_vortex1', False),
+            namebuild      = self.conf.get('prep_namebuild', 'flat@cen'),
+            block          = self.conf.get('prep_block', 'prep'),
+            cutoff         = self.conf.get('prep_cutoff', None),
+            # All members will habe the same PREP.nc
+            member         = None,
+            intent         = 'inout',
+            fatal          = True,
+        ),
+        print(self.ticket.prompt, 'prep_tbi =', prep_tbi)
         print()
+        return prep_tbi
+        
+
 
 class PrepRefill(FetchPrepFileOrCrash):
     """
