@@ -204,6 +204,7 @@ def update_loc(NamelistObject, forcing):
         dy = int(forc.y.data[1] - forc.y.data[0])
         if dx != dy:
             raise ValueError(f'Grid cells should have the same size in X (got {dx}) and Y (got {dy})')
+        NamelistObject["NAM_IGN"].CLAMBERT="L93"
         NamelistObject["NAM_IGN"].NCOLS = len(forc.x)
         NamelistObject["NAM_IGN"].NROWS = len(forc.y)
         NamelistObject["NAM_IGN"].XCELLSIZE = dx
