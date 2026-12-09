@@ -10,7 +10,6 @@ import numpy as np
 import pyproj
 import epygram
 # import cartopy.crs as ccrs # TODO: reactivate here when test server is working with proj
-from snowtools.interpolation.shapefile2NetCDF_2D import conversion_to_L93_if_lat_lon
 
 class LCCProjectionType(object):
 
@@ -68,21 +67,33 @@ class LCCProjectionType(object):
         if false_easting:
             self.false_easting=false_easting
         else:
-            xc, yc, _, _ = conversion_to_L93_if_lat_lon([self.longitude_of_central_meridian,
-                                                   self.latitude_of_projection_origin,
-                                                   self.longitude_of_central_meridian,
-                                                   self.latitude_of_projection_origin
-                                                   ])
+            try:
+                iterator = iter(self.standard_parallel)
+                secante1, secante2 = self.standard_parallel
+            except TypeError:
+                secante1 = secante2 = self.standard_parallel
+            p = pyproj.Proj(proj='lcc',
+                            lon_0=self.longitude_of_central_meridian,
+                            lat_0=self.latitude_of_projection_origin,
+                            lat_1=secante1, lat_2=secante2,
+                            a=self.semi_major_axis, b=self.semi_minor_axis)
+            xc, yc = p(self.longitude_of_central_meridian, self.latitude_of_projection_origin)
             self.false_easting = xc - np.min(x)
             self.false_northing = yc - np.min(y)
         if false_northing:
             self.false_northing = false_northing
         if not hasattr(self, 'false_northing'):
-            xc, yc, _, _ = conversion_to_L93_if_lat_lon([self.longitude_of_central_meridian,
-                                                   self.latitude_of_projection_origin,
-                                                   self.longitude_of_central_meridian,
-                                                   self.latitude_of_projection_origin
-                                                   ])
+            try:
+                iterator = iter(self.standard_parallel)
+                secante1, secante2 = self.standard_parallel
+            except TypeError:
+                secante1 = secante2 = self.standard_parallel
+            p = pyproj.Proj(proj='lcc',
+                            lon_0=self.longitude_of_central_meridian,
+                            lat_0=self.latitude_of_projection_origin,
+                            lat_1=secante1, lat_2=secante2,
+                            a=self.semi_major_axis, b=self.semi_minor_axis)
+            xc, yc = p(self.longitude_of_central_meridian, self.latitude_of_projection_origin)
             self.false_northing = yc - np.min(y)
         if x_resolution:
             self.x_resolution = x_resolution
