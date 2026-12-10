@@ -112,7 +112,7 @@ class Soda(Parallel):
                 self.system.symlink(my_base + ".nc", dir_it + "/PREP.nc")
 
         # rename particle file
-        for fprefix in ("PART", "BG_CORR", "IMASK", "ALPHA"):
+        for fprefix in ("PART", "BG_CORR", "IMASK", "ALPHA", "WEIGHTS"):
             if self.system.path.isfile(fprefix):
                 self.system.symlink(fprefix, fprefix + "_" + self.dateassim.ymdh + ".txt")
 
@@ -357,7 +357,10 @@ class PythonParticleFilterWorker(_CenTaylorVortexWorker):
         Method called by the main **vortex_task** method of the **_CenMixIn** class
         """
         # Launch "core" algo
-        particle_filter = EdelweissParticleFilter(assim_date=self.dateassim, config=EdelweissParticleFilterConfig())
+        particle_filter = EdelweissParticleFilter(
+            assim_date=self.dateassim,
+            config=EdelweissParticleFilterConfig(inflation=True, observation_uncertainty="constant"),
+        )
         particle_filter.run()
 
         # df = pd.DataFrame(new_weights).T

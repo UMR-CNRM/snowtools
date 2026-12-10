@@ -35,7 +35,7 @@ class PfSample(GeoFlowResource):
                     optional = True
                 ),
                 kind = dict(
-                    values = ['PART', 'BG_CORR', 'IMASK', 'ALPHA', 'SNOWLINE']
+                    values = ['PART', 'BG_CORR', 'IMASK', 'ALPHA', 'SNOWLINE', 'WEIGHTS']
                 ),
                 nativefmt=dict(
                     values=['ascii', 'netcdf', 'nc'],

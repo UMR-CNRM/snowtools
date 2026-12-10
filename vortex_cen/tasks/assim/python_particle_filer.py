@@ -189,7 +189,7 @@ class PythonParticleFilter(SodaCommonsMixin, _CenResearchTask):
         self.sh.title("Output SODA diagnostics")
         diags = vortex.output(
             # @NI Take out IMASK temporarily because it's 1GB each assimilation in distributed simulations
-            kind=["PART", "ALPHA"],
+            kind=["PART", "ALPHA", "WEIGHTS"],
             model="soda",
             block="soda",
             namebuild="flat@cen",

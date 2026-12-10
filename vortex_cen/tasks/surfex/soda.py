@@ -275,7 +275,7 @@ class Soda(SodaCommonsMixin, _CenResearchTask):
         self.sh.title('Output SODA diagnostics')
         diags = vortex.output(
             # @NI Take out IMASK temporarily because it's 1GB each assimilation in distributed simulations
-            kind           = ['PART', 'BG_CORR', 'ALPHA', 'SNOWLINE'],
+            kind           = ['PART', 'BG_CORR', 'ALPHA', 'SNOWLINE', 'WEIGHTS'],
             model          = 'soda',
             block          = 'soda',
             namebuild      = 'flat@cen',
