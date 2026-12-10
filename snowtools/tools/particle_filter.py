@@ -134,8 +134,9 @@ def reorder_duplicated_particles(resampling_duplication_table: np.ndarray) -> np
 def kitagawa_resampling(weights: np.ndarray, reorder: bool = True) -> np.ndarray:
     """Vectorized Kiatagawa et al. 1996 resampling algorithm"""
     random_generator = Generator(PCG64())
-    random_draw_init = random_generator.uniform(size=(weights.shape[1], 1)) / weights.shape[0]
-    random_draw = random_draw_init[None, :] + np.arange(start=0, step=1 / 17, stop=1)
+    n_members = weights.shape[0]
+    random_draw_init = random_generator.uniform(size=(weights.shape[1], 1)) / n_members
+    random_draw = random_draw_init[None, :] + np.arange(start=0, step=1 / n_members, stop=1)
     random_draw = random_draw[0]  # stray dimension
     bin_low = np.zeros_like(random_draw)
     bin_low[:, 1:] = np.cumsum(weights.T[:, :-1], axis=1)
@@ -185,14 +186,19 @@ class ParticleFilter:
 
 
 class PointParticleFilter(ParticleFilter):
-    def __init__(self, assimilation_problem: AssimilationProblem, inflation: bool = False, min_n_eff: int = 8, min_alpha=0.1):
+    def __init__(self, assimilation_problem: AssimilationProblem, inflation: bool = False, min_n_eff: int = 8):
         super().__init__(assimilation_problem, resampling_algorithm="kitagawa")
         self.inflation = inflation
         self.min_n_eff = min_n_eff
-        self.min_alpha = min_alpha
         self.alpha = np.ones((self.assimilation_problem.ensemble.n_member, self.assimilation_problem.ensemble.n_points))
 
-    def inflate(self, old_weights: np.ndarray, old_alpha: np.ndarray | None = None, inflation_step: float = 0.01):
+    def inflate_discrete(
+        self,
+        old_weights: np.ndarray,
+        old_alpha: np.ndarray | None = None,
+        inflation_step: float = 0.01,
+        min_alpha: float = 0.1,
+    ):
         y = self.assimilation_problem.observation
         y_hat = self.assimilation_problem.observation_operator(self.particles)
 
@@ -210,7 +216,7 @@ class PointParticleFilter(ParticleFilter):
         alpha[degenerated_mask] -= inflation_step
         logger.info("Enter inflation loop")
 
-        while np.sum(degenerated_mask) > 0 and np.min(alpha) > self.min_alpha:
+        while np.sum(degenerated_mask) > 0 and np.min(alpha) > min_alpha:
             logger.info(
                 f"Iteration no. {iterations},"
                 f"degenerated points {np.sum(degenerated_mask)},"
@@ -237,23 +243,79 @@ class PointParticleFilter(ParticleFilter):
 
         return weights, alpha
 
+    def inflate_secant(self, old_weights, old_alpha=None, tol: float = 1e-4):
+        """AI generated code
+        Secant algorithm to compute optimal alpha emulating MODE_PF::INFLATE: in SODA
+        per-point secant with bisection fallback, stopped at |Neff - min_n_eff| < tol."""
+        y = self.assimilation_problem.observation
+        y_hat = self.assimilation_problem.observation_operator(self.particles)
+        inv_R_trace = np.diag(self.assimilation_problem.inverse_observation_error_covariance_matrix)
+
+        if old_alpha is None:
+            alpha = np.ones_like(inv_R_trace)
+        else:
+            alpha = old_alpha.copy()
+        weights = old_weights.copy()
+
+        neff = effective_sample_size(weights)
+        mask = np.isfinite(neff) & (neff < self.min_n_eff)  # frozen for the whole solve
+        if not np.any(mask):
+            return weights, alpha
+
+        y_m, y_hat_m, inv_m = y[mask], y_hat[:, mask], inv_R_trace[mask]
+        x0 = alpha[mask].copy()
+        f0 = neff[mask] - self.min_n_eff  # < 0 (that's why they're in mask)
+        x1 = 1e-7 * x0
+        w1 = point_particle_filter(y=y_m, y_hat=y_hat_m, inv_R_trace=inv_m * x1)
+        f1 = effective_sample_size(w1) - self.min_n_eff  # evaluated AT x1, > 0
+
+        xlo, xhi = x1.copy(), x0.copy()  # bracket: f > 0 below, f < 0 above
+        done = np.zeros(mask.sum(), bool)
+        a_sol = x0.copy()  # alpha at the hit iterate, per point
+        w_sol = weights[:, mask]  # weights at the hit iterate, per point
+        with np.errstate(all="ignore"):
+            for it in range(1000):
+                logger.info(f"Inflation secant algorithm, iteration {it}, degenarated points {mask.sum() - done.sum()}")
+                # secant step, bisection fallback (rtsafe, as in INFLATE)
+                denom = f1 - f0
+                x2 = x1 - f1 * (x1 - x0) / np.where(denom == 0, 1.0, denom)
+                x2 = np.where((denom == 0) | (x2 <= xlo) | (x2 >= xhi), 0.5 * (xlo + xhi), x2)
+                w2 = point_particle_filter(y=y_m, y_hat=y_hat_m, inv_R_trace=inv_m * x2)
+                f2 = effective_sample_size(w2) - self.min_n_eff  # signed
+                hit = np.abs(f2) < tol
+                fresh = hit & ~done
+                a_sol = np.where(fresh, x2, a_sol)
+                w_sol = np.where(fresh[None, :], w2, w_sol)
+                done |= hit
+                xlo = np.where(f2 > 0, x2, xlo)
+                xhi = np.where(f2 <= 0, x2, xhi)
+                x0, f0 = np.where(done, x0, x1), np.where(done, f0, f1)
+                x1, f1 = np.where(done, x1, x2), np.where(done, f1, f2)
+                if done.all():
+                    break
+
+        weights[:, mask] = w_sol
+        alpha[mask] = a_sol
+        return weights, alpha
+
     def update_weights(self) -> np.ndarray:
         y = self.assimilation_problem.observation
         y_hat = self.assimilation_problem.observation_operator(self.particles)
         inv_R_trace = np.diag(self.assimilation_problem.inverse_observation_error_covariance_matrix)
         new_weights = point_particle_filter(y=y, y_hat=y_hat, inv_R_trace=inv_R_trace)
         n_eff = effective_sample_size(weights=new_weights)
-        if self.inflation and np.any(n_eff < self.min_n_eff):
-            new_weights, alpha = self.inflate(new_weights, old_alpha=np.ones_like(inv_R_trace))
+        if np.any(n_eff < self.min_n_eff) and not self.inflation:
+            new_weights[:, n_eff < self.min_n_eff] = 1 / self.assimilation_problem.ensemble.n_member
+        elif np.any(n_eff < self.min_n_eff) and self.inflation:
+            new_weights, alpha = self.inflate_secant(new_weights, old_alpha=np.ones_like(inv_R_trace), tol=1e-4)
+            self.alpha = alpha
         self.weights = new_weights
-        self.alpha = alpha
 
 
 @dataclass
 class EdelweissParticleFilterConfig:
     inflation: bool = True
     min_n_eff: int = 8
-    min_alpha: float = 0.1
     observation_uncertainty: str = "constant"
     sigma_const: float | None = 0.15
 
@@ -277,7 +339,6 @@ class EdelweissParticleFilter(PointParticleFilter):
         )
         observation = self.read_observation()
         inv_R = self.get_inverse_error_covariance_matrix()
-        print(inv_R)
         logger.info("Create particle filter object")
         assimilation_problem = AssimilationProblem(
             state=snow_thickness_ensemble,
@@ -289,7 +350,6 @@ class EdelweissParticleFilter(PointParticleFilter):
             assimilation_problem,
             inflation=self.config.inflation,
             min_n_eff=self.config.min_n_eff,
-            min_alpha=self.config.min_alpha,
         )
 
     @property
@@ -384,7 +444,10 @@ class EdelweissParticleFilter(PointParticleFilter):
     def run(self):
         # Run the filter: new weights and resmple particles
         logger.info("Update weights")
+
         super().update_weights()
+        # print(self.weights)
+        # print(pd.DataFrame(self.weights))
         duplicated_particles = self.resampling()
 
         # Create analysis initial conditions for OFFLINE
@@ -394,12 +457,7 @@ class EdelweissParticleFilter(PointParticleFilter):
         # Diagnostics
         logger.info("Export diagnostics")
         pd.DataFrame(duplicated_particles).to_csv("PART", header=False, index=False)
-        pd.DataFrame(self.alpha).to_csv("ALPHA", header=False, index=False)
+        pd.DataFrame(self.weights.T).to_csv("WEIGHTS", header=False, index=False)
 
-
-class EdelweissParticleFilterHeteroskedastic(EdelweissParticleFilter):
-    def __init__(self, assim_date, inflation=True, min_n_eff=8, min_alpha=0.1):
-        super().__init__(assim_date, inflation, min_n_eff, min_alpha)
-
-    def set_observation_error(self, observation: xr.DataArray) -> np.ndarray:
-        logger.info("Set observation error")
+        if self.config.inflation:
+            pd.DataFrame(self.alpha).to_csv("ALPHA", header=False, index=False)
