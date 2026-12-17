@@ -203,10 +203,10 @@ class InitClimGroundTemperature(SurfexCommonsMixin, _CenResearchTask):
 
     def diff(self):
         """
-        Test output reproductibility [OPTIONAL]
+        Test output reproducibility [OPTIONAL]
         """
 
-        self.sh.title("Reproductibility check : init_TG")
+        self.sh.title("Reproducibility check : init_TG")
         init_tg_diff = vortex.diff(
             role       = "InitialValuesOfGroundTemperature",
             kind       = "climTG",

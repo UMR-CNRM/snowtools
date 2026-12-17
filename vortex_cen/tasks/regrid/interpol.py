@@ -361,3 +361,119 @@ class InterpolateS2MLocalForcing(InterpolateS2MForcing):
         FORCING can come from local cache because just a subpart of yearly forcing is used.
         """
         self.get_forcing(localname="FORCING_[datebegin:ymdh]_[dateend:ymdh].nc")
+
+
+class CalculateDelaunayCoeffs(_CenResearchTask, InterpolMixIn):
+    """
+    calculate Delaunay coefficient for bilinear interpolation of low resolution grids onto simulation grids.
+
+    This task is supposed to be used together with a bilinear interpolation task inside a driver.
+    The output is stored only in the cache, because it is considered temporary.
+    It allows to re-use interpolation coefficients while looping over time-steps and variables of the same
+    data source.
+
+    **Configuration variables used:**
+
+        * ``uenv``
+        * ``gridout`` The gvar key name of the output grid file in the uenv (gvar). Default is *DEM*.
+        * ``model`` specify the input model
+        * ``gridinput`` The gvar key name of the input grid file in the uenv (gvar). Default is *DEM*.
+        * ``input_field`` The name of the variable to be read from the input grid file in order to determine the
+          input geometry. Default is *dummy_field*.
+        * ``delaunay_file`` Filename of the output file containing the interpolation coefficients and verteces.
+          Default is *delaunay_coefficients.nc*.
+        * ``xpid`` experiment identifier of the current experiment.
+        * ``geometry`` Geometry of the output grid.
+
+    """
+
+    def __init__(self, **kw):
+        MANDATORY_CONFIGURATION_VARIABLES = [
+            "xpid",
+            "geometry",
+            "uenv+help=Name of the UEnv containing the file with the input grid and the file with the output grid.",
+        ]
+        OPTIONAL_CONFIGURATION_VARIABLES = [
+            "model",
+            "input_field",
+            "delaunay_file",
+            "gridout+help=Name of the output grid file in the uenv (gvar).",
+            "gridinput+help=Name of the input grid file in the uenv (gvar).",
+        ]
+
+        super().__init__(**kw)
+
+        self.update_attributes(MANDATORY_CONFIGURATION_VARIABLES, OPTIONAL_CONFIGURATION_VARIABLES)
+
+    @property
+    def namespace_out(self):
+        return "cache.meteo.fr"
+
+    def get_remote_inputs(self):
+        # input Grid definition
+        self.sh.title("Input definition of the input grid")
+        grid_tbi = vortex.input(
+            role="Gridinput",
+            kind="interpolgrid",
+            model=self.conf.get("model", "surfex"),
+            genv=self.conf.uenv,
+            gvar=self.conf.get("gridinput", "IN_GRID"),
+            nativefmt = "netcdf",
+            local="input_grid_def.nc",
+        )
+        print(self.ticket.prompt, "toolbox input grid definition file =", grid_tbi)
+        print()
+        # output grid definition
+        self.get_output_grid_definition()
+
+    def get_local_inputs(self):
+        pass
+
+    def algo(self):
+        """
+        get Delaunay coefficient calculation algorithm.
+        :return: delaunay tba
+        """
+        self.sh.title("Toolbox algo calculate Delaunay coefficients")
+        delaunay_tba = vortex.task(
+            engine="algo",
+            kind="delaunay",
+            input_field=self.conf.get("input_field", "dummy_field"),
+            local_name=self.conf.get("delaunay_file", "delaunay_coefficients.nc"),
+        )
+        print(self.ticket.prompt, "algo =", delaunay_tba)
+        print()
+
+        return delaunay_tba
+
+    def launch_algo(self, algo, **kw):
+        """
+        launch the algo component.
+
+        :param algo: Algorithm to be launched.
+        :type algo: AlgoComponent
+        :param kw: Keyword arguments to be passed to the algo component.
+        """
+        self.launch_python_algo(algo, **kw)
+
+    def put_outputs(self):
+        """
+
+        """
+        self.sh.title("Toolbox output interpolation coefficients")
+        output = vortex.output(
+            local=self.conf.get("delaunay_file", "delaunay_coefficients.nc"),
+            experiment=self.conf.xpid,
+            geometry=self.conf.geometry,
+            nativefmt="netcdf",
+            kind="DelaunayCoeffs",
+            namespace=self.namespace_out,
+            namebuild="flat@cen",
+            block="delaunay",
+        )
+        print(self.ticket.prompt, "Delaunay coefficient file toolbox =", output)
+        print()
+
+
+
+

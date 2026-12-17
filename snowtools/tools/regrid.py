@@ -2,11 +2,15 @@
 
 import numpy as np
 import xarray as xr
+import epygram
 from scipy.spatial import Delaunay
 from scipy.interpolate import LinearNDInterpolator
 from scipy.interpolate import griddata
 from scipy.spatial import KDTree
 from pyproj import Transformer
+from snowtools.utils.projections import LCCProjectionType
+from footprints import proxy as fpx
+import time
 
 def reproject(
         x_coords: np.ndarray,
@@ -225,3 +229,45 @@ def bilinear_downscaling(
     )
 
     return out
+
+
+def compute_interpolation_params_epy(infile, outfile, input_field_name, coeff_filename):
+    res_source_coords = epygram.formats.resource(infile, "r")
+    source_field = res_source_coords.readfield(input_field_name)
+    source_lons, source_lats = source_field.geometry.get_lonlat_grid()
+
+    dem_target = xr.open_dataset(outfile)
+    x = dem_target.x.values
+    y = dem_target.y.values
+    lcc = LCCProjectionType(x, y)
+    geom = lcc.geometry
+
+    # field = fpx.field(fid={'netCDF':"ZS"}, geometry=geom, structure=geom.structure) # define a new field with a given geometry fid={'netCDF':"ZS"} is the field identifier for a netcdf file "ZS" is the variable name.
+    # field.setdata(dem_target.ZS.values) # set data values f.setdata(array of values) array dimensions must match the geometry
+    # field.dump_to_nc("/home/radanovicss/Bilinear_interpolation_test/temp_dem.nc", "ZS") # f.dump_to_nc(filename, variable name)
+    #print(geom)
+
+    target_lons, target_lats = geom.get_lonlat_grid()
+    # print("target lons", target_lons)
+    interpolator = DelaunayFixGridsInterpolator(source_lons, source_lats, target_lons, target_lats)
+
+    interpolator.compute_interpolation_coeffs()
+    Numberofpoints = range(interpolator.points_target.shape[0])
+    Numberofvertices = range(3)
+    ds = xr.Dataset(data_vars=dict(indices=(["points", "vertices"],
+                                            interpolator.index_interpolating_triangle_vertex),
+                                   coefficients=(["points", "vertices"],
+                                                 interpolator.regression_coeff_on_interpolating_triangle)),
+                    coords=dict(points=Numberofpoints,
+                                vertices=Numberofvertices,
+                                lon = ("points", target_lons.ravel()),
+                                lat = ("points", target_lats.ravel())))
+    ds.to_netcdf(coeff_filename)
+
+    # indices = xr.DataArray(interpolator.index_interpolating_triangle_vertex, coords=[Numberofpoints, Numberofvertices],
+    #                        dims=["Numberofpoints", "Numberofvertices"])
+    # interpol_coefficients = xr.DataArray(interpolator.regression_coeff_on_interpolating_triangle,
+    #                                      coords=[Numberofpoints, Numberofvertices],
+    #                                      dims=["Numberofpoints", "Numberofvertices"])
+    # interpolator.index_interpolating_triangle_vertex.dump('Interpolation_indices.pkl')
+    # interpolator.regression_coeff_on_interpolating_triangle.dump('Interpolation_coefficients.pkl')

@@ -12,7 +12,7 @@ Specific CEN AlgoComponents.
 .. automodule:: vortex_cen.algo.prep
 .. automodule:: vortex_cen.algo.safran
 .. automodule:: vortex_cen.algo.prosnow
-
+.. automodule:: vortex_cen.algo.regrid
 """
 
 from . import assim
@@ -25,6 +25,7 @@ from . import obs
 from . import prep
 from . import safran
 from . import prosnow
+from . import regrid
 
 #: No automatic export
 __all__ = []

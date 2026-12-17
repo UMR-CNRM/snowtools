@@ -103,6 +103,20 @@ class LCCProjectionType(object):
             self.y_resolution = y_resolution
         else:
             self.y_resolution = y[1]-y[0]
+        #print("false easting and northing", self.false_easting, self.false_northing)
+        p = pyproj.Proj(proj='lcc',
+                            lon_0=self.longitude_of_central_meridian,
+                            lat_0=self.latitude_of_projection_origin,
+                            lat_1=secante1, lat_2=secante2,
+                            x_0=-self.false_easting, y_0=-self.false_northing,
+                            a=self.semi_major_axis, b=self.semi_minor_axis)
+       # print("x[0], y[0]", x[0], y[0], p)
+        centerPoint = ((float(len(x)) - 1) / 2.,
+                       (float(len(y)) - 1) / 2.)
+        #self.input_lon, self.input_lat = p(x[round(centerPoint[0])], y[round(centerPoint[1])], inverse=True)
+        #self.input_position = centerPoint
+        self.input_lon, self.input_lat = p(x[0], y[0], inverse=True)
+        self.input_position = (0, 0)
 
     @property
     def crs(self):
@@ -138,13 +152,14 @@ class LCCProjectionType(object):
         grid = {'X_resolution': self.x_resolution,
                 'Y_resolution': self.y_resolution,
                 'LAMzone': None}
-        transformer = Transformer.from_crs('epsg:2154', 'epsg:4326')
-        lat, lon = transformer.transform(self.x[0], self.y[0])
-        grid['input_lon'] = Angle(lon, 'degrees')
-        grid['input_lat'] = Angle(lat, 'degrees')
-        grid['input_position'] = (0, 0)
+        #transformer = Transformer.from_crs('epsg:2154', 'epsg:4326')
+        # lat, lon = transformer.transform(self.x[0], self.y[0])
+        grid['input_lon'] = Angle(self.input_lon, 'degrees')
+        grid['input_lat'] = Angle(self.input_lat, 'degrees')
+        grid['input_position'] = self.input_position
         kwargs_geom['name'] = 'lambert'
         kwargs_geom['projection'] = {'reference_lon': Angle(self.longitude_of_central_meridian, 'degrees'),
+                                     'reference_lat': Angle(self.latitude_of_projection_origin, 'degrees'),
                                      'rotation': Angle(0., 'degrees')}
         kwargs_geom['projection']['secant_lat1'] = Angle(self.standard_parallel[0], 'degrees')
         kwargs_geom['projection']['secant_lat2'] = Angle(self.standard_parallel[1], 'degrees')

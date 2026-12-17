@@ -22,6 +22,7 @@ Abstract base classes for all SURFEX/Crocus IO flow resources.
 from bronx.fancies import loggers
 from vortex_cen.syntax.stdattrs import cendateperiod_deco
 from vortex.data.flow import GeoFlowResource
+from vortex.data.outflow import StaticResource
 from vortex.data.geometries import HorizontalGeometry
 from vortex.syntax.stddeco import namebuilding_delete
 
@@ -100,3 +101,26 @@ class SurfaceIOVortex1(SurfaceIO):
             )
         )
     ]
+
+
+class InterpolationCoeffs(StaticResource):
+    """
+    Class for netcdf file containing interpolation coefficients for a target geometry.
+    """
+    _footprint = dict(
+        info="Interpolation coefficients.",
+        attr=dict(
+            kind=dict(
+                values=['DelaunayCoeffs'],
+            ),
+            nativefmt=dict(
+                values=['netcdf', 'nc'],
+                default='netcdf',
+                remap=dict(nc='netcdf'),
+            ),
+            geometry=dict(
+                info="The resource's geometry.",
+                type=HorizontalGeometry,
+            ),
+        )
+    )

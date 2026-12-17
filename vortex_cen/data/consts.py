@@ -159,6 +159,7 @@ class GridTarget(GenvModelGeoResource):
                 ),
                 model = dict(
                     optional = True,
+                    values = ['surfex', 'ARRA'],
                     default = 'surfex',
                 ),
             )
