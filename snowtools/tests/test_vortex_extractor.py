@@ -7,10 +7,10 @@ import sys
 import subprocess
 
 from snowtools.utils import xarray_snowtools  # noqa: F401
-from snowtools.DATA import SNOWTOOLS_CEN, AT_CEN
+from snowtools.DATA import SNOWTOOLS_CEN, AT_CEN, AT_CNRM
 
 # Run only at CEN, if vortex have been installed on the machine
-if AT_CEN and os.path.isfile(os.path.expanduser('~/.vortex.d/vortex.toml')) and os.path.isfile(os.path.expanduser('~/.netrc')):
+if (AT_CEN or AT_CNRM) and os.path.isfile(os.path.expanduser('~/.vortex.d/vortex.toml')) and os.path.isfile(os.path.expanduser('~/.netrc')):
     SKIP = False
 else:
     SKIP = True
